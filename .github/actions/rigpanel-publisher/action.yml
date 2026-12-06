@@ -1,0 +1,26 @@
+name: Pinned RigPanel publisher
+description: Build the Windows CLI from the same commit as the publishing script
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        repository: IZRINO/RigPanel
+        ref: 9cd5af65a75fc35c5a0915341a32e7fa6e32f7a6
+        path: rigpanel-publisher
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13.16'
+        architecture: x64
+    - name: Build the approved CLI
+      shell: pwsh
+      working-directory: rigpanel-publisher
+      env:
+        RUSTUP_TOOLCHAIN: 1.99.1-x86_64-pc-windows-msvc
+        CARGO_INCREMENTAL: '0'
+      run: |
+        rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+        if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed.' }
+        cargo build --release --locked -p rigpanel-cli
+        if ($LASTEXITCODE -ne 0) { throw 'RigPanel CLI build failed.' }

@@ -1,0 +1,4 @@
+[[plugin]]
+path = "plugins/pureaural-peq-direct"
+min_rigpanel_version = "0.1.0"
+evidence_url = "https://github.com/IZRINO/RigPanel/blob/main/docs/pureaural-development.md#2026-12-06-里程碑-3-单机试点"

@@ -1,0 +1,39 @@
+schema_version = 3
+version = "1.0.0"
+grant_version = 1
+plugin_id = "example.pureaural-peq-direct"
+device = "NICEHCK PureAural"
+short_name = "PureAural PEQ"
+category = "dac_amp"
+power_source = "wired_only"
+eq_sample_rate_hz = 96000
+eq_presets = "presets/synthetic.json"
+capabilities = [
+    { id = "audio.eq.peq", type = "peq", access = ["read", "onboard"], readback = "exact" },
+    { id = "device.firmware_version", type = "firmware_version", access = "read", readback = "exact" },
+]
+
+[match]
+vid = 0x3302
+pid = 0x4322
+connection = "usb_type_c"
+
+[hid]
+interface = 0
+usage_page = 0x000c
+usage = 0x0001
+input_bytes = 64
+output_bytes = 64
+input_report_id = 0x4b
+output_report_id = 0x4b
+
+[[settings]]
+id = "peq_preset_index"
+label = "设备回报的 PEQ 预设编号"
+group = "均衡器"
+type = "integer"
+min = 0
+max = 255
+step = 1
+access = "read"
+readback = "exact"

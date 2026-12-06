@@ -1,0 +1,35 @@
+name: Validate plugin source
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check exact plugin bytes
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rigpanel-publisher
+      - name: Build the immutable packages and run the offline fixtures
+        run: |
+          $tool = './rigpanel-publisher/scripts/plugin-source.py'
+          $cli = './rigpanel-publisher/target/release/rigpanel-cli.exe'
+          $index = 'https://izrino.github.io/RigPanel-Plugins/index.json'
+          $output = Join-Path $env:RUNNER_TEMP 'plugin-validation'
+          python $tool build --repo . --commit $env:GITHUB_SHA --cli $cli --index-url $index --out $output
+          if ($LASTEXITCODE -ne 0) { throw 'Plugin build or offline fixture failed.' }
+          python $tool verify-tree $output --cli $cli --index-url $index
+          if ($LASTEXITCODE -ne 0) { throw 'Plugin artifact tree verification failed.' }
+          $catalog = Get-Content -LiteralPath (Join-Path $output 'index.json') -Raw | ConvertFrom-Json
+          if ($catalog.payload.plugins.plugin_id -ccontains 'nicehck.pureaural') {
+            throw 'nicehck.pureaural is reserved by the current RigPanel host.'
+          }

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sample_rate_hz": 96000,
+  "presets": [
+    {
+      "name": "合成 PEQ 试点",
+      "description": "用于离线验收的十段曲线和独立 −3 dB 增益",
+      "curve": {
+        "preamp_db": -3,
+        "bands": [
+          { "frequency_hz": 80, "gain_cdb": 50, "q_centi": 100 },
+          { "frequency_hz": 160, "gain_cdb": -100, "q_centi": 100 },
+          { "frequency_hz": 320, "gain_cdb": 125, "q_centi": 100 },
+          { "frequency_hz": 640, "gain_cdb": 0, "q_centi": 100 },
+          { "frequency_hz": 1280, "gain_cdb": -50, "q_centi": 100 },
+          { "frequency_hz": 2560, "gain_cdb": 100, "q_centi": 100 },
+          { "frequency_hz": 5120, "gain_cdb": 0, "q_centi": 100 },
+          { "frequency_hz": 8000, "gain_cdb": -125, "q_centi": 100 },
+          { "frequency_hz": 12000, "gain_cdb": 0, "q_centi": 100 },
+          { "frequency_hz": 16000, "gain_cdb": -50, "q_centi": 100 }
+        ]
+      }
+    }
+  ]
+}
