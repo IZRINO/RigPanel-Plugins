@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Keep signed indexes and published packages byte-for-byte.
+plugin-snapshot/** -text
+history/** -text
+staged/** -text
+sequence-claims/** -text
