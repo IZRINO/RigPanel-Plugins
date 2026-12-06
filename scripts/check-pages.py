@@ -10,6 +10,9 @@ import time
 from publication import INDEX_LIMIT, fetch, fetch_artifact
 
 
+PROPAGATION_ATTEMPTS = 61
+
+
 def check(mode, publication, signed):
     tls = ssl.create_default_context()
     previous_path = publication / "site" / "index.json"
@@ -22,22 +25,22 @@ def check(mode, publication, signed):
 
     if mode == "pre-sign":
         payload = json.loads((publication / "candidate" / "index.json").read_bytes())["payload"]
-        for attempt in range(18):
+        for attempt in range(PROPAGATION_ATTEMPTS):
             if fetch(tls, "index.json", INDEX_LIMIT, allow_missing=True) != previous:
                 raise ValueError("the artifacts deployment changed the previous index")
             if all(fetch_artifact(tls, entry, allow_missing=True) is not None
                    for entry in payload["plugins"]):
                 print("The previous index is unchanged and the candidate artifacts are served.")
                 return
-            if attempt < 17:
+            if attempt + 1 < PROPAGATION_ATTEMPTS:
                 time.sleep(10)
         raise ValueError("Pages did not serve all immutable artifacts within the propagation window")
 
-    for attempt in range(30):
+    for attempt in range(PROPAGATION_ATTEMPTS):
         if fetch(tls, "index.json", INDEX_LIMIT, allow_missing=True) == expected:
             print("The public index matches the exact signed archive bytes.")
             return
-        if attempt < 29:
+        if attempt + 1 < PROPAGATION_ATTEMPTS:
             time.sleep(10)
     raise ValueError("Pages did not serve the exact signed index within the propagation window")
 

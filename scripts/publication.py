@@ -188,7 +188,9 @@ class SiteArtifacts:
 
 
 def build_site(args, root, history, artifacts, reserved_digest):
-    candidate = root / "candidate"
+    # The pinned tool places its own temporary tree beside --out. Keep its
+    # parent shallow enough for GitHub's Windows runner and the local TEMP path.
+    candidate = root.parent / "candidate"
     command = [
         sys.executable, args.tool, "build", "--repo", args.repo, "--commit", args.commit,
         "--cli", args.cli, "--index-url", INDEX_URL, "--out", candidate,
@@ -207,6 +209,7 @@ def build_site(args, root, history, artifacts, reserved_digest):
             raise ValueError("this sequence is reserved for a different candidate; retry the original source commit")
     for entry in unsigned_entries(index):
         artifacts.include_candidate(candidate, entry)
+    candidate.rename(root / "candidate")
 
 
 def verify_archived_indexes(args, root, history):
@@ -265,9 +268,9 @@ def prepare(args):
     archive_head = git_head(args.archive)
     history, staged, claims = archive_files(args.archive, archive_head)
     sequence = len(history) + 1
-    with tempfile.TemporaryDirectory(prefix=".publication-", dir=out.parent) as temp:
+    with tempfile.TemporaryDirectory(prefix=".rp-", dir=out.parent) as temp:
         scratch = Path(temp)
-        root = scratch / "output"
+        root = scratch / "out"
         root.mkdir()
         indexes = verify_archived_indexes(args, root, history)
         latest = read_limited(indexes[-1], INDEX_LIMIT) if indexes else None
