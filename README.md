@@ -20,4 +20,4 @@
 3. `official-index-signing` 环境只允许 `main`，须经维护者审批。签名步骤使用 `RIGPANEL_INDEX_SIGNING_KEY_B64` 环境 Secret，将 Ed25519 PKCS#8 DER 暂存于 runner 临时区。固定工具核对线上制品原字节后签名，随后清理私钥文件。库变量 `RIGPANEL_OFFICIAL_INDEX_KEYS` 和 `RIGPANEL_OFFICIAL_INDEX_KEY_ID` 分别保存公开验签密钥和签名 key ID。
 4. 签名索引按原字节追加到 `publication-archive` 的 `history/`，然后部署并回读正式索引。该分支只保存索引和发布状态，历史制品继续由 Pages 供应。
 
-签名前失败时可用同一源码 SHA 重新运行发布。索引归档后，若 Pages 部署或回读失败，在同一次运行中重跑失败的索引任务，沿用已签字节。保留不可变制品，发布过的版本及地址不能复用。用户的安装和设备授权沿用 RigPanel 本机流程。
+两次 Pages 部署分别使用制品归档提交和签名归档提交作为部署版本。签名前失败时可用同一源码 SHA 重新运行发布。索引归档后，若 Pages 部署或回读失败，重跑失败的索引任务，或手动运行 `publish_archived_index` 复验并部署最新归档的原字节。恢复任务依赖公开的签名归档和线上制品。保留不可变制品，发布过的版本及地址不能复用。用户的安装和设备授权沿用 RigPanel 本机流程。

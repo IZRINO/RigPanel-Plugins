@@ -254,6 +254,21 @@ def restore_staged(args, scratch, staged, artifacts):
             artifacts.restore(entry, allow_missing=True)
 
 
+def output_directory(requested):
+    out = requested.parent.resolve(strict=True) / requested.name
+    if out.exists() or out.is_symlink():
+        raise ValueError("--out must be a new directory")
+    return out
+
+
+def finish_output(root, out, archive_head, sequence):
+    (root / "sequence.txt").write_bytes(f"{sequence}\n".encode("ascii"))
+    (root / "archive-base.txt").write_bytes(archive_head.encode("ascii") + b"\n")
+    if out.exists() or out.is_symlink():
+        raise ValueError("--out appeared while building the publication tree")
+    root.rename(out)
+
+
 def prepare(args):
     if not COMMIT.fullmatch(args.commit):
         raise ValueError("--commit must be the full 40-digit lowercase Git commit SHA")
@@ -261,9 +276,7 @@ def prepare(args):
     args.repo = args.repo.resolve(strict=True)
     args.cli = args.cli.resolve(strict=True)
     args.tool = args.tool.resolve(strict=True)
-    out = args.out.parent.resolve(strict=True) / args.out.name
-    if out.exists() or out.is_symlink():
-        raise ValueError("--out must be a new directory")
+    out = output_directory(args.out)
 
     archive_head = git_head(args.archive)
     history, staged, claims = archive_files(args.archive, archive_head)
@@ -286,12 +299,44 @@ def prepare(args):
         trees = restore_history(indexes, scratch, artifacts)
         restore_staged(args, scratch, staged, artifacts)
         build_site(args, root, trees, artifacts, claims.get(sequence))
-        (root / "sequence.txt").write_bytes(f"{sequence}\n".encode("ascii"))
-        (root / "archive-base.txt").write_bytes(archive_head.encode("ascii") + b"\n")
-        if out.exists() or out.is_symlink():
-            raise ValueError("--out appeared while preparing the publication")
-        root.rename(out)
+        finish_output(root, out, archive_head, sequence)
     print(f"Prepared publication sequence {sequence}.")
+
+
+def recover(args):
+    args.archive = args.archive.resolve(strict=True)
+    args.cli = args.cli.resolve(strict=True)
+    out = output_directory(args.out)
+    archive_head = git_head(args.archive)
+    history, staged, _ = archive_files(args.archive, archive_head)
+    sequence = len(history)
+    if sequence == 0:
+        raise ValueError("the archive contains no signed publication to recover")
+
+    with tempfile.TemporaryDirectory(prefix=".rp-", dir=out.parent) as temp:
+        scratch = Path(temp)
+        root = scratch / "out"
+        root.mkdir()
+        indexes = verify_archived_indexes(args, scratch, history)
+        latest = read_limited(indexes[-1], INDEX_LIMIT)
+        previous = read_limited(indexes[-2], INDEX_LIMIT) if sequence > 1 else None
+        tls = ssl.create_default_context()
+        active = fetch(tls, "index.json", INDEX_LIMIT, allow_missing=sequence == 1)
+        if active not in (latest, previous):
+            raise ValueError("active index bytes differ from both the archived index and its predecessor")
+
+        site = root / "site"
+        site.mkdir()
+        if active is not None:
+            (site / "index.json").write_bytes(active)
+        artifacts = SiteArtifacts(site, tls)
+        restore_history(indexes, scratch, artifacts)
+        restore_staged(args, scratch, staged, artifacts)
+        recovered = root / "recovered"
+        recovered.mkdir()
+        (recovered / "index.json").write_bytes(latest)
+        finish_output(root, out, archive_head, sequence)
+    print(f"Restored the Pages artifacts and archived index for publication sequence {sequence}.")
 
 
 def main():
@@ -301,9 +346,12 @@ def main():
     for name in ("archive", "repo", "cli", "tool", "out"):
         publish.add_argument(f"--{name}", required=True, type=Path)
     publish.add_argument("--commit", required=True)
+    recovery = actions.add_parser("recover")
+    for name in ("archive", "cli", "out"):
+        recovery.add_argument(f"--{name}", required=True, type=Path)
     args = parser.parse_args()
     try:
-        prepare(args)
+        {"prepare": prepare, "recover": recover}[args.action](args)
     except (OSError, ValueError, RuntimeError, http.client.HTTPException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"publication: {error}\n")
 

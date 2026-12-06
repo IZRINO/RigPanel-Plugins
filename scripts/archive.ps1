@@ -72,4 +72,4 @@ if ($relativePaths.Count) {
     Invoke-ArchiveGit push origin HEAD:refs/heads/publication-archive
     $current = Invoke-ArchiveGit rev-parse --verify HEAD
 }
-if ($Stage -eq 'Artifacts') { "commit=$current" >> $env:GITHUB_OUTPUT }
+"commit=$current" >> $env:GITHUB_OUTPUT

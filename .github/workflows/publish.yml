@@ -5,8 +5,13 @@ on:
     inputs:
       source_commit:
         description: Full lowercase SHA of a reviewed commit on main
-        required: true
+        required: false
         type: string
+      publish_archived_index:
+        description: Resume deployment of the latest archived signed index
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Require a reviewed main commit and the public trust roots
+        if: '!inputs.publish_archived_index'
         env:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
@@ -48,6 +54,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/rigpanel-publisher
       - name: Rebuild using the complete signed history and verify the exact package bytes
+        if: '!inputs.publish_archived_index'
         env:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
@@ -57,6 +64,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Publication candidate preparation failed.' }
           Copy-Item -LiteralPath $tool -Destination publication/plugin-source.py
           Copy-Item -LiteralPath $cli -Destination publication/rigpanel-cli.exe
+      - name: Verify the latest archived index and reconstruct its served artifacts
+        if: inputs.publish_archived_index
+        run: |
+          if (-not $env:RIGPANEL_OFFICIAL_INDEX_KEYS) { throw 'The official verification keys are missing.' }
+          python -B scripts/publication.py recover --archive archive --cli ./rigpanel-publisher/target/release/rigpanel-cli.exe --out publication
+          if ($LASTEXITCODE -ne 0) { throw 'Signed publication recovery failed.' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: bundle
         with:
@@ -68,6 +81,7 @@ jobs:
   artifacts:
     name: 2 · Deploy immutable artifacts
     needs: build
+    if: '!inputs.publish_archived_index'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: github-pages
@@ -94,12 +108,16 @@ jobs:
         shell: pwsh
         run: ./scripts/archive.ps1 -Stage Artifacts
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: pages
         with:
           name: pages-artifacts-${{ github.run_attempt }}
           path: publication/site
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: pages-artifacts-${{ github.run_attempt }}
+      - name: Deploy Pages using the artifact archive commit as build version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.pages.outputs.artifact_id }}
+          PAGES_BUILD_VERSION: ${{ steps.archive.outputs.commit }}
+        run: python3 -B scripts/deploy-pages.py "$PAGES_ARTIFACT_ID" "$PAGES_BUILD_VERSION"
 
   sign:
     name: 3 · Approve and sign the served bytes
@@ -157,6 +175,7 @@ jobs:
   index:
     name: 4 · Archive and deploy the signed index
     needs: [build, artifacts, sign]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.publish_archived_index || needs.sign.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: github-pages
@@ -182,31 +201,50 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.bundle }}
           path: publication
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: '!inputs.publish_archived_index'
         with:
           artifact-ids: ${{ needs.sign.outputs.signed }}
           path: signed
       - name: Check the active index and archive the exact signed bytes
+        id: archive
         env:
           STAGED_ARCHIVE: ${{ needs.artifacts.outputs.staged }}
+          ARCHIVED_ONLY: ${{ inputs.publish_archived_index }}
         shell: pwsh
         run: |
-          python -B scripts/check-pages.py pre-index publication --signed signed/index.json
+          if ($env:ARCHIVED_ONLY -eq 'true') {
+            $signed = 'publication/recovered/index.json'
+          } else {
+            $signed = 'signed/index.json'
+          }
+          python -B scripts/check-pages.py pre-index publication --signed $signed
           if ($LASTEXITCODE -ne 0) { throw 'The current Pages index disagrees with the release state.' }
-          ./scripts/archive.ps1 -Stage Index
-          Copy-Item -LiteralPath signed/index.json -Destination publication/site/index.json
+          if ($env:ARCHIVED_ONLY -eq 'true') {
+            $base = (Get-Content -LiteralPath publication/archive-base.txt -Raw).Trim()
+            $headSha = git -C archive rev-parse --verify HEAD
+            if ($LASTEXITCODE -ne 0 -or $headSha -cne $base) { throw 'The publication archive advanced.' }
+            "commit=$headSha" >> $env:GITHUB_OUTPUT
+          } else {
+            ./scripts/archive.ps1 -Stage Index
+          }
+          Copy-Item -LiteralPath $signed -Destination publication/site/index.json
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: pages
         with:
           name: pages-index-${{ github.run_attempt }}
           path: publication/site
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: pages-index-${{ github.run_attempt }}
+      - name: Deploy Pages using the signed archive commit as build version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.pages.outputs.artifact_id }}
+          PAGES_BUILD_VERSION: ${{ steps.archive.outputs.commit }}
+        run: python3 -B scripts/deploy-pages.py "$PAGES_ARTIFACT_ID" "$PAGES_BUILD_VERSION"
       - name: Confirm the public index is byte-for-byte equal to the archive
         shell: pwsh
         run: |
-          python -B scripts/check-pages.py final publication --signed signed/index.json
+          python -B scripts/check-pages.py final publication --signed publication/site/index.json
           if ($LASTEXITCODE -ne 0) { throw 'The signed index is not publicly served byte-for-byte.' }
           $sequence = (Get-Content -LiteralPath publication/sequence.txt -Raw).Trim()
-          $digest = (Get-FileHash -LiteralPath signed/index.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digest = (Get-FileHash -LiteralPath publication/site/index.json -Algorithm SHA256).Hash.ToLowerInvariant()
           "Published sequence $sequence at https://izrino.github.io/RigPanel-Plugins/index.json" >> $env:GITHUB_STEP_SUMMARY
           "Index SHA-256: $digest" >> $env:GITHUB_STEP_SUMMARY
